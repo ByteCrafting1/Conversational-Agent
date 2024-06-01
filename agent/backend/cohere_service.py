@@ -90,15 +90,13 @@ class CohereService(LLMBase):
         generate_collection_cohere(self.cfg, name)
         return True
 
-    def search(self, search: SearchParams) -> BaseRetriever:
+    def create_search_chain(self, search: SearchParams) -> BaseRetriever:
         """Searches the documents in the Qdrant DB with semantic search."""
-        search = dict(search)
-        search.pop("query")
 
         @chain
         def retriever_with_score(query: str) -> list[Document]:
             docs, scores = zip(
-                *self.vector_db.similarity_search_with_score(query, k=search["k"], filter=search["filter"], score_threshold=search["score_threshold"]), strict=False
+                *self.vector_db.similarity_search_with_score(query, k=search.k, filter=search.filter, score_threshold=search.score_threshold), strict=False
             )
             for doc, score in zip(docs, scores, strict=False):
                 doc.metadata["score"] = score
@@ -107,9 +105,9 @@ class CohereService(LLMBase):
 
         return retriever_with_score
 
-    def rag(self, rag: RAGRequest, search: SearchParams) -> tuple:
+    def create_rag_chain(self, rag: RAGRequest, search: SearchParams) -> tuple:
         """Retrieval Augmented Generation."""
-        search_chain = self.search(search=search)
+        search_chain = self.create_search_chain(search=search)
 
         rag_chain_from_docs = (
             RunnablePassthrough.assign(context=(lambda x: extract_text_from_langchain_documents(x["context"]))) | self.prompt | ChatCohere() | StrOutputParser()
@@ -126,13 +124,9 @@ if __name__ == "__main__":
 
     cohere_service = CohereService(collection_name="", token="")
 
-    # cohere_service.embed_documents(directory="tests/resources/")
+    cohere_service.embed_documents(directory="tests/resources/")
 
-    # search_chain = cohere_service.search(search=SearchParams(query=query, amount=3))
-
-    # search_results = search_chain.invoke(query)
-
-    chain = cohere_service.rag(rag=RAGRequest(), search=SearchParams(query=query, amount=3))
+    chain = cohere_service.create_rag_chain(rag=RAGRequest(), search=SearchParams(query=query, amount=3))
 
     answer = chain.invoke(query)
 
